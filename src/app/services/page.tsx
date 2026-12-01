@@ -1,175 +1,85 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import Container from '@mui/material/Container';
-import Grid from '@mui/material/Grid';
-import Card from '@mui/material/Card';
-import TextField from '@mui/material/TextField';
-import MenuItem from '@mui/material/MenuItem';
-import Link from 'next/link';
-
-const STRAPI_URL = process.env.NEXT_PUBLIC_STRAPI_URL || 'http://localhost:1337';
-
-/** Use URL as-is if already absolute (presigned S3), otherwise prepend STRAPI_URL */
-function resolveImageUrl(url?: string, fallback?: string): string {
-  if (!url) return fallback || '';
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `${STRAPI_URL}${url}`;
-}
-
-const categories = ['All', 'Software', 'Marketing', 'Design', 'Infrastructure'];
-
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1561070791-2526d30994b5?auto=format&fit=crop&q=80&w=800';
-
-type Service = {
-  documentId?: string;
-  id?: string | number;
-  Name?: string;
-  Description?: string;
-  Category?: string;
-  Slug?: string;
-  Image?: {
-    url?: string;
-  };
-};
+import { useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { site } from '@/site';
+import { fetchServices, type CmsService } from '@/lib/cms';
+import PageHero from '@/components/PageHero';
+import ServiceCard from '@/components/ServiceCard';
+import { CtaBand } from '@/components/Sections';
+import Reveal from '@/components/ui/Reveal';
 
 export default function ServicesPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
-  const [services, setServices] = useState<Service[]>([]);
+  const [services, setServices] = useState<CmsService[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
 
   useEffect(() => {
-    const fetchServices = async () => {
-      try {
-        const res = await fetch(`${STRAPI_URL}/api/services?filters[Platform][$eq]=Branding&populate=*`);
-        const json = await res.json();
-        if (json.data) {
-          setServices(json.data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch services:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchServices();
+    fetchServices(site.platform).then(s => { setServices(s); setLoading(false); });
   }, []);
 
-  const filteredServices = services.filter(service => {
-    const matchesSearch = service.Name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      service.Description?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = categoryFilter === 'All' || service.Category === categoryFilter;
-    return matchesSearch && matchesCategory;
-  });
+  // configured categories, plus any the CMS uses that aren't listed
+  const categories = useMemo(() => {
+    const set = new Set(site.serviceCategories ?? ['All']);
+    services.forEach(s => s.Category && set.add(s.Category));
+    return [...set];
+  }, [services]);
+
+  const q = search.trim().toLowerCase();
+  const filtered = services.filter(s =>
+    (category === 'All' || s.Category === category) &&
+    (!q || s.Name?.toLowerCase().includes(q) || s.Description?.toLowerCase().includes(q)),
+  );
 
   return (
-    <Box sx={{ py: 8, bgcolor: 'background.default' }}>
-      <Container maxWidth="lg">
-        <Typography variant="h2" gutterBottom sx={{ mb: 2, color: 'primary.main', fontWeight: 900, textAlign: 'center' }}>
-          Our Services
-        </Typography>
-        <Typography variant="h6" sx={{ color: 'text.secondary', mb: 6, maxWidth: 700, mx: 'auto', textAlign: 'center' }}>
-          Explore our range of specialized services designed to accelerate your growth and enhance your digital presence.
-        </Typography>
+    <>
+      {site.servicesHero && <PageHero hero={site.servicesHero} crumbs={[{ label: 'Services' }]} />}
 
-        {/* Filters */}
-        <Box sx={{ display: 'flex', gap: 2, mb: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <TextField
-            label="Search Services"
-            variant="outlined"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            sx={{ minWidth: 300, bgcolor: 'background.paper' }}
-          />
-          <TextField
-            select
-            label="Category"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            sx={{ minWidth: 200, bgcolor: 'background.paper' }}
-          >
-            {categories.map((cat) => (
-              <MenuItem key={cat} value={cat}>
-                {cat}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Box>
+      <section className="dx-section bg-brand-50">
+        <div className="dx-container">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by category">
+              {categories.map(c => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCategory(c)}
+                  aria-pressed={category === c}
+                  className={`dx-btn dx-btn-sm ${category === c ? 'dx-btn-primary' : 'dx-btn-ghost bg-white'}`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <label className="relative w-full lg:w-80">
+              <span className="sr-only">Search services</span>
+              <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+              <input
+                type="search"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search services"
+                className="dx-input !rounded-full pl-11"
+              />
+            </label>
+          </div>
 
-        {/* Service Grid */}
-        <Grid container spacing={4}>
-          {filteredServices.length > 0 ? (
-            filteredServices.map((service) => (
-              <Grid size={{ xs: 12, sm: 6, md: 4 }} key={service.documentId || service.id}>
-                <Link href={`/services/${service.Slug}`} style={{ textDecoration: 'none' }}>
-                  <Card sx={{
-                    height: 350,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    borderRadius: 3,
-                    transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                    '&:hover': {
-                      transform: 'translateY(-8px)',
-                      boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
-                      '& .overlay': { bgcolor: 'rgba(0,0,0,0.5)' },
-                      '& .read-more': { opacity: 1, transform: 'translateY(0)' }
-                    }
-                  }}>
-                    {/* Background Image */}
-                    <Box sx={{
-                      position: 'absolute',
-                      top: 0, left: 0, right: 0, bottom: 0,
-                      backgroundImage: `url(${resolveImageUrl(service.Image?.url, FALLBACK_IMAGE)})`,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                      zIndex: 0
-                    }} />
-                    {/* Dark Overlay */}
-                    <Box className="overlay" sx={{
-                      position: 'absolute',
-                      top: 0, left: 0, right: 0, bottom: 0,
-                      bgcolor: 'rgba(0,0,0,0.65)',
-                      transition: 'background-color 0.3s ease',
-                      zIndex: 1
-                    }} />
-                    {/* Content */}
-                    <Box sx={{ position: 'relative', zIndex: 2, p: 4, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', color: 'common.white' }}>
-                      <Typography variant="overline" sx={{ fontWeight: 800, letterSpacing: 1, color: 'secondary.main', mb: 1 }}>
-                        {service.Category}
-                      </Typography>
-                      <Typography variant="h5" component="h2" sx={{ fontWeight: 800 }} gutterBottom>
-                        {service.Name}
-                      </Typography>
-                      <Box className="read-more" sx={{
-                        opacity: 0,
-                        transform: 'translateY(10px)',
-                        transition: 'all 0.3s ease',
-                        display: 'inline-block',
-                        mt: 2
-                      }}>
-                        <Typography variant="button" sx={{ fontWeight: 700, borderBottom: '2px solid', borderColor: 'primary.main', pb: 0.5 }}>
-                          View Details &rarr;
-                        </Typography>
-                      </Box>
-                    </Box>
-                  </Card>
-                </Link>
-              </Grid>
-            ))
+          {filtered.length > 0 ? (
+            <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((s, i) => (
+                <Reveal key={s.documentId ?? s.id} delay={0.05 * (i % 3)}><ServiceCard service={s} /></Reveal>
+              ))}
+            </div>
           ) : (
-            <Grid size={{ xs: 12 }}>
-              <Typography variant="h6" sx={{ textAlign: 'center', color: 'text.secondary' }}>
-                {loading ? 'Loading services...' : 'No services found matching your filters.'}
-              </Typography>
-            </Grid>
+            <div className="mt-12 dx-card p-12 text-center text-muted">
+              {loading ? 'Loading services…' : services.length ? 'No services match your filters.' : 'Our services will be listed here soon. Get in touch to discuss what you need.'}
+            </div>
           )}
-        </Grid>
-      </Container>
-    </Box>
+        </div>
+      </section>
+
+      <CtaBand />
+    </>
   );
 }
